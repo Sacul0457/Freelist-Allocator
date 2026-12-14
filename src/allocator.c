@@ -202,18 +202,54 @@ align_up(const size_t value)
     return value + (alignment - value % alignment) % alignment;
 }
 
-static inline int
-get_freenode_index(const size_t size)
-{
-    if (size <= 32)   return 0;
-    if (size <= 64)   return 1;
-    if (size <= 128)  return 2;
-    if (size <= 256)  return 3;
-    if (size <= 512)  return 4;
-    if (size <= 1024) return 5;
-    if (size <= 2048) return 6;
 
-    return 7;
+static inline size_t
+connect_get_size_class(const size_t size)
+{
+    switch (size)
+    {
+        case 32:   return 0;
+        case 48:   return 1;
+        case 64:   return 2;
+        case 80:   return 3;
+        case 96:   return 4;
+        case 128:  return 5;
+        case 192:  return 6;
+        case 256:  return 7;
+        case 384:  return 8;
+        case 512:  return 9;
+        case 640:  return 10;
+        case 768:  return 11;
+        case 1024: return 12;
+        case 1280: return 13;
+        case 1536: return 14;
+        case 2048: return 15;
+
+        default:   return 16;
+    }
+}
+
+static inline size_t
+disconnect_get_size_class(const size_t size)
+{
+    if (size == 32)   return 0;
+    if (size <= 48)   return 1;
+    if (size <= 64)   return 2;
+    if (size <= 80)   return 3;
+    if (size <= 96)   return 4;
+    if (size <= 128)  return 5;
+    if (size <= 192)  return 6;
+    if (size <= 256)  return 7;
+    if (size <= 384)  return 8;
+    if (size <= 512)  return 9;
+    if (size <= 640)  return 10;
+    if (size <= 768)  return 11;
+    if (size <= 1024) return 12;
+    if (size <= 1280) return 13;
+    if (size <= 1536) return 14;
+    if (size <= 2048) return 15;
+
+    return 16;
 }
 
 static inline void
@@ -221,17 +257,17 @@ connect_to_freelist(Pool *pool, FreeNode *node, const size_t size)
 {
     assert(pool && node);
 
-    if (size > 2048) {
+    const int index = connect_get_size_class(size);
+    if (index == FREELIST_SIZE -1) {
         FreeNode **root_ptr = &pool->free_list[FREELIST_SIZE - 1];
         assert(root_ptr != NULL);
-        bst_insert_node(root_ptr, node, size);
+        avl_insert_node(root_ptr, node, size);      
     }
     else {
-        const int free_node_index = get_freenode_index(size);
         node->list.prev = NULL;
         node->list.next = NULL;
 
-        FreeNode **head_ptr = &pool->free_list[free_node_index];
+        FreeNode **head_ptr = &pool->free_list[index];
         assert(head_ptr != NULL);
         FreeNode *head = *head_ptr;
         if (head != NULL) {
@@ -244,40 +280,41 @@ connect_to_freelist(Pool *pool, FreeNode *node, const size_t size)
 }
 
 static inline void
-disconnect_from_freelist(Pool *pool, FreeNode *node, const size_t size)
+disconnect_from_freelist(Pool *pool, FreeNode *node, const size_t size, int index)
 {
     assert(pool != NULL && node != NULL);
 
-    if (size > 2048) {
+    if (index == -1) {
+        index = disconnect_get_size_class(size);
+    }
+
+    if (index == FREELIST_SIZE - 1) {
         FreeNode **root_ptr = &pool->free_list[FREELIST_SIZE - 1];
         assert(root_ptr != NULL);
-        bst_pop_node(root_ptr, node, size);
+        avl_pop_node(root_ptr, node, size);
+        return;
+    }
+
+    FreeNode **head = &pool->free_list[index];
+    assert(head != NULL);
+
+    if (node->list.next != NULL) {
+        node->list.next->list.prev = node->list.prev;
+    }
+
+    if (node == (*head)) {
+        *head = node->list.next;
     }
     else {
-        const int free_node_index = get_freenode_index(size);
-
-        FreeNode **head = &pool->free_list[free_node_index];
-        assert(head != NULL);
-
-        if (node->list.next != NULL) {
-            node->list.next->list.prev = node->list.prev;
-        }
-
-        if (node == (*head)) {
-            *head = node->list.next;
-        }
-        else {
-            // we know that node->prev is definitely not NULL
-            assert(node->list.prev != NULL);
-            node->list.prev->list.next = node->list.next;
-        }
-        node->list.prev = NULL;
-        node->list.next = NULL;
+        // we know that node->prev is definitely not NULL
+        assert(node->list.prev != NULL);
+        node->list.prev->list.next = node->list.next;
     }
+    node->list.prev = NULL;
+    node->list.next = NULL;
 }
 
 
-#define GET_HEADER(src) (BlockHeader *)((char *)(src) - sizeof(BlockHeader))
 #define GET_NODE(header) (FreeNode *)((char *)(header) + sizeof(BlockHeader))
 #define MIN_FREEBLOCK_SIZE (sizeof(BlockHeader) + sizeof(FreeNode))
 
@@ -304,31 +341,29 @@ split_free_node(Pool *pool, BlockHeader *header, const size_t size)
 static inline void *
 reclaim_free_list(Pool *pool, const size_t size)
 {
-    const int minimum_group_index = get_freenode_index(size);
+    const int minimum_group_index = disconnect_get_size_class(size);
     for (int i = minimum_group_index; i < FREELIST_SIZE; i++) {
         FreeNode *node = NULL;
         BlockHeader *header = NULL;
         if (i == FREELIST_SIZE - 1) {
-            node = bst_get_most_suitable_node(pool->free_list[i], size);
+            node = avl_get_most_suitable_and_pop_node(&pool->free_list[i], size);
             if (node == NULL) {
                 return NULL;
             }
             header = GET_HEADER(node);
+            goto success;
         }
         else {
             node = pool->free_list[i];
-            while (node) {
-                header = GET_HEADER(node);
-                if (header->size >= size) {
-                    goto success;
-                }
-                node = node->list.next;
+            if (node == NULL) {
+                continue;
             }
-            continue;
+            header = GET_HEADER(node);
+            disconnect_from_freelist(pool, node, header->size, i);
+            goto success;
         }
 
         success:
-        disconnect_from_freelist(pool, node, header->size);
         split_free_node(pool, header, size);
 
         header->allocated = true;
@@ -463,7 +498,7 @@ coalesce_freeblocks(Pool *pool, BlockHeader *header)
     }
 
     FreeNode *adjacent_freenode = GET_NODE(adjacent_header);
-    disconnect_from_freelist(pool, adjacent_freenode, adjacent_header->size);
+    disconnect_from_freelist(pool, adjacent_freenode, adjacent_header->size, -1);
 
     header->size += adjacent_header->size;
 }
@@ -546,7 +581,7 @@ arena_realloc(Arena *arena, void *src, const size_t new_size)
             (header->size + adjacent_header->size - sizeof(BlockHeader)) >= new_size
         ) {
             FreeNode *free_node = GET_NODE(adjacent_header);
-            disconnect_from_freelist(pool, free_node, adjacent_header->size);
+            disconnect_from_freelist(pool, free_node, adjacent_header->size, -1);
             
             header->size += adjacent_header->size;
             pool->live_bytes += adjacent_header->size;
