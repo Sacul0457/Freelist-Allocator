@@ -1,5 +1,5 @@
 # About
-This a memory allocator that uses a combination of segregated free-lists and a binary search tree. Therefore, this allows for
+This a memory allocator that uses a freelist that combines fixed size with an AVL tree. Therefore, this allows for
 fast and efficient reclaimation!
 
 > [!NOTE]
@@ -18,7 +18,7 @@ For reclaimation and freeblocks, this allocator implements:
 - coalescing of freeblocks
 - splitting of freeblocks
 - segregated-freelists
-- BST searching
+- Balanced BST search/insertion/deletion O(log n)
 for higher performance.
 
 
