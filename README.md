@@ -1,5 +1,5 @@
 # About
-This a memory allocator that uses a freelist that combines fixed size with an AVL tree. Therefore, this allows for
+This a memory allocator that uses a freelist, which combines fixed size classes with an AVL tree. Therefore, this allows for
 fast and efficient reclaimation!
 
 > [!NOTE]
