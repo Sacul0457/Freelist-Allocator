@@ -18,7 +18,7 @@ pool_init(Arena *arena);
 static inline AllocatorResult 
 pool_destroy(Arena *arena, Pool *pool);
 
-static inline AllocatorResult 
+static inline void 
 pool_reset(Pool *pool);
 
 Arena *
@@ -73,18 +73,26 @@ arena_reset(Arena *arena)
 
     Pool *pool = arena->head;
 
-    while (pool) {
+    int n = 1;
+    Pool *prev = NULL;
+    while (pool != NULL) {
         Pool *next = pool->next;
-        if (arena->size > DEFAULT_ARENA_SIZE) {
-            pool_destroy(arena, pool);
+        if (n > DEFAULT_ARENA_SIZE) {
+            _pool_destroy_no_connect(pool);
+            if (prev != NULL) {
+                prev->next = NULL;
+                prev = NULL;
+            }
         }
         else {
             pool_reset(pool);
+            prev = pool;
         }
         pool = next;
+        n++;
     }
 
-    assert(arena->size == DEFAULT_ARENA_SIZE);
+    arena->size = DEFAULT_ARENA_SIZE;
     return ALLOC_RET_OK;
 }
 
@@ -169,17 +177,12 @@ pool_destroy(Arena *arena, Pool *pool)
     return ALLOC_RET_OK;
 }
 
-static inline AllocatorResult
+static inline void
 pool_reset(Pool *pool)
 {
-    if (pool == NULL) {
-        return ALLOC_RET_ENCOUNTERED_NULLPTR;
-    }
-
     pool->offset = 0;
     pool->live_bytes = 0;
     init_freelist(pool);
-    return ALLOC_RET_OK;
 }
 
 
@@ -421,7 +424,12 @@ reclaim_free_list(Pool *pool, const size_t size)
     return (void *)node;
 }
 
-
+/*Another possible optimisation/way of implementing this:
+If the size class is part of the fixed freelists (i.e, not the avl tree)
+We should try reclaiming the memory instead of using the bump allocator
+This allows for more efficient use of memory
+However, this theoretically makes it slower, compared to directly bumping the offset pointer
+*/
 static inline void *
 _arena_malloc(Arena *arena, Pool *pool, const size_t size)
 {
