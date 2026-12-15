@@ -33,12 +33,14 @@ typedef struct FreeNode {
         struct {
             struct FreeNode *left;
             struct FreeNode *right;
+            struct FreeNode *next; // used to store multiple nodes of the same size
+            int height;
         } tree;
     };
 } FreeNode;
 
 
-#define FREELIST_SIZE 8
+#define FREELIST_SIZE 32
 
 typedef struct Pool {
     size_t live_bytes;
@@ -65,5 +67,11 @@ void arena_free(Arena *arena, void *src);
 
 void arena_print(const Arena *arena);
 void pool_print(const Pool *pool);
+
+void
+debug_stats();
+
+#define GET_HEADER(src) ((BlockHeader *)((char *)(src) - sizeof(BlockHeader)))
+#define GET_HEADER_SIZE(src) (((BlockHeader *)((char *)(src) - sizeof(BlockHeader)))->size)
 
 #endif

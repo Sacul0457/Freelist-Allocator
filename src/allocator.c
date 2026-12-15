@@ -3,11 +3,12 @@
 #include <stdalign.h>
 #include <stdbool.h>
 #include <string.h>
+#include <time.h>
 
 #include "allocator.h"
 #include "treenode.h"
 
-#define POOL_CAPACITY 256000
+#define POOL_CAPACITY (1024 * 1024 * 8)
 #define DEFAULT_ARENA_SIZE 5
 
 
@@ -203,8 +204,8 @@ align_up(const size_t value)
 }
 
 
-static inline size_t
-connect_get_size_class(const size_t size)
+static inline int
+get_size_class(const size_t size)
 {
     switch (size)
     {
@@ -213,57 +214,107 @@ connect_get_size_class(const size_t size)
         case 64:   return 2;
         case 80:   return 3;
         case 96:   return 4;
-        case 128:  return 5;
-        case 192:  return 6;
-        case 256:  return 7;
-        case 384:  return 8;
-        case 512:  return 9;
-        case 640:  return 10;
-        case 768:  return 11;
-        case 1024: return 12;
-        case 1280: return 13;
-        case 1536: return 14;
-        case 2048: return 15;
+        case 112:  return 5;
+        case 128:  return 6;
+        case 144:  return 7;
+        case 160:  return 8;
+        case 176:  return 9;
+        case 192:  return 10;
+        case 208:  return 11;
+        case 224:  return 12;
+        case 240:  return 13;
+        case 256:  return 14;
+        case 288:  return 15;
+        case 320:  return 16;
+        case 352:  return 17;
+        case 384:  return 18;
+        case 416:  return 19;
+        case 448:  return 20;
+        case 480:  return 21;
+        case 512:  return 22;
+        case 576:  return 23;
+        case 640:  return 24;
+        case 768:  return 25;
+        case 896:  return 26;
+        case 1024: return 27;
+        case 1280: return 28;
+        case 1536: return 29;
+        case 2048: return 30;
 
-        default:   return 16;
+        default:   return 31;
     }
 }
 
-static inline size_t
-disconnect_get_size_class(const size_t size)
+static inline int
+min_size_class(const size_t size)
 {
-    if (size == 32)   return 0;
+    if (size <= 32)   return 0;
     if (size <= 48)   return 1;
     if (size <= 64)   return 2;
     if (size <= 80)   return 3;
     if (size <= 96)   return 4;
-    if (size <= 128)  return 5;
-    if (size <= 192)  return 6;
-    if (size <= 256)  return 7;
-    if (size <= 384)  return 8;
-    if (size <= 512)  return 9;
-    if (size <= 640)  return 10;
-    if (size <= 768)  return 11;
-    if (size <= 1024) return 12;
-    if (size <= 1280) return 13;
-    if (size <= 1536) return 14;
-    if (size <= 2048) return 15;
+    if (size <= 112)  return 5;
+    if (size <= 128)  return 6;
+    if (size <= 144)  return 7;
+    if (size <= 160)  return 8;
+    if (size <= 176)  return 9;
+    if (size <= 192)  return 10;
+    if (size <= 208)  return 11;
+    if (size <= 224)  return 12;
+    if (size <= 240)  return 13;
+    if (size <= 256)  return 14;
+    if (size <= 288)  return 15;
+    if (size <= 320)  return 16;
+    if (size <= 352)  return 17;
+    if (size <= 384)  return 18;
+    if (size <= 416)  return 19;
+    if (size <= 448)  return 20;
+    if (size <= 480)  return 21;
+    if (size <= 512)  return 22;
+    if (size <= 576)  return 23;
+    if (size <= 640)  return 24;
+    if (size <= 768)  return 25;
+    if (size <= 896)  return 26;
+    if (size <= 1024) return 27;
+    if (size <= 1280) return 28;
+    if (size <= 1536) return 29;
+    if (size <= 2048) return 30;
 
-    return 16;
+    return 31;
 }
+
+
+double insertion_t = 0;
+size_t insertion_n = 0;
+
+
+double suitable_t = 0;
+size_t suitable_n = 0;
+
+
+double pop_t = 0;
+size_t pop_n = 0;
+
+
+size_t fixed_class_n = 0;
 
 static inline void
 connect_to_freelist(Pool *pool, FreeNode *node, const size_t size)
 {
-    assert(pool && node);
+    assert(pool != NULL && node != NULL);
 
-    const int index = connect_get_size_class(size);
-    if (index == FREELIST_SIZE -1) {
-        FreeNode **root_ptr = &pool->free_list[FREELIST_SIZE - 1];
+    const int index = get_size_class(size);
+    if (index == FREELIST_SIZE - 1) {
+        clock_t t0 = clock();
+        FreeNode **root_ptr = &pool->free_list[index];
         assert(root_ptr != NULL);
-        avl_insert_node(root_ptr, node, size);      
+        avl_insert_node(root_ptr, node, size);
+        insertion_n++;
+
+        insertion_t += ((double)clock() - (double)t0) / CLOCKS_PER_SEC;
     }
     else {
+        fixed_class_n++;
         node->list.prev = NULL;
         node->list.next = NULL;
 
@@ -284,14 +335,10 @@ disconnect_from_freelist(Pool *pool, FreeNode *node, const size_t size, int inde
 {
     assert(pool != NULL && node != NULL);
 
-    if (index == -1) {
-        index = disconnect_get_size_class(size);
-    }
-
     if (index == FREELIST_SIZE - 1) {
-        FreeNode **root_ptr = &pool->free_list[FREELIST_SIZE - 1];
+        FreeNode **root_ptr = &pool->free_list[index];
         assert(root_ptr != NULL);
-        avl_pop_node(root_ptr, node, size);
+        avl_delete_node(root_ptr, node, size);
         return;
     }
 
@@ -341,37 +388,37 @@ split_free_node(Pool *pool, BlockHeader *header, const size_t size)
 static inline void *
 reclaim_free_list(Pool *pool, const size_t size)
 {
-    const int minimum_group_index = disconnect_get_size_class(size);
-    for (int i = minimum_group_index; i < FREELIST_SIZE; i++) {
-        FreeNode *node = NULL;
-        BlockHeader *header = NULL;
-        if (i == FREELIST_SIZE - 1) {
-            node = avl_get_most_suitable_and_pop_node(&pool->free_list[i], size);
-            if (node == NULL) {
-                return NULL;
-            }
-            header = GET_HEADER(node);
-            goto success;
+    FreeNode *node = NULL;
+    BlockHeader *header = NULL;
+    if (get_size_class(size) == (FREELIST_SIZE - 1)) {
+        //clock_t t0 = clock();
+        node = avl_pop_most_suitable_node(&pool->free_list[FREELIST_SIZE-1], size);
+        suitable_n++;
+        //suitable_t += ((double)clock() - (double)t0) / CLOCKS_PER_SEC;
+        if (node == NULL) {
+            return NULL;
         }
-        else {
-            node = pool->free_list[i];
-            if (node == NULL) {
-                continue;
-            }
-            header = GET_HEADER(node);
-            disconnect_from_freelist(pool, node, header->size, i);
-            goto success;
-        }
-
-        success:
-        split_free_node(pool, header, size);
-
-        header->allocated = true;
-        pool->live_bytes += header->size; // this has to come after split_free_node as it modifies 'header's' size
-        return (void *)node;
+        header = GET_HEADER(node);
+        goto success;
     }
 
+    for (int i = min_size_class(size); i < FREELIST_SIZE - 1; i++) {
+        node = pool->free_list[i];
+        if (node == NULL) {
+            continue;
+        }
+        header = GET_HEADER(node);
+        disconnect_from_freelist(pool, node, header->size, i);
+        goto success;
+    }
     return NULL;
+
+    success:
+    split_free_node(pool, header, size);
+
+    header->allocated = true;
+    pool->live_bytes += header->size; // this has to come after split_free_node as it modifies 'header's' size
+    return (void *)node;
 }
 
 
@@ -498,7 +545,7 @@ coalesce_freeblocks(Pool *pool, BlockHeader *header)
     }
 
     FreeNode *adjacent_freenode = GET_NODE(adjacent_header);
-    disconnect_from_freelist(pool, adjacent_freenode, adjacent_header->size, -1);
+    disconnect_from_freelist(pool, adjacent_freenode, adjacent_header->size, get_size_class(adjacent_header->size));
 
     header->size += adjacent_header->size;
 }
@@ -581,7 +628,7 @@ arena_realloc(Arena *arena, void *src, const size_t new_size)
             (header->size + adjacent_header->size - sizeof(BlockHeader)) >= new_size
         ) {
             FreeNode *free_node = GET_NODE(adjacent_header);
-            disconnect_from_freelist(pool, free_node, adjacent_header->size, -1);
+            disconnect_from_freelist(pool, free_node, adjacent_header->size, get_size_class(adjacent_header->size));
             
             header->size += adjacent_header->size;
             pool->live_bytes += adjacent_header->size;
@@ -624,4 +671,12 @@ pool_print(const Pool *pool)
         return;
     }
     printf("<Pool, offset=%zu, live_bytes=%zu capacity=%d, base=%p, next=%p>\n", pool->offset, pool->live_bytes, POOL_CAPACITY, pool->base, pool->next);
+}
+
+void
+debug_stats()
+{
+    printf("insertion: %zu (n) | %lf (t)\n", insertion_n, insertion_t);
+    printf("suitable: %zu (n) | %lf (t)\n", suitable_n, suitable_t);
+    printf("fixed_class: %zu (n)\n", fixed_class_n);
 }

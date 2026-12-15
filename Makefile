@@ -1,12 +1,11 @@
 CC = gcc
 
 CPPFLAGS = -Iinclude
-CFLAGS = -Wall -Wextra -std=c11 -march=native
-
+CFLAGS = -I. -Wall -Wextra -std=c11
 MODE ?= release
 
 ifeq ($(MODE),debug)
-    CFLAGS += -g -O0
+    CFLAGS += -g3 -O0 -fno-omit-frame-pointer
 else
     CFLAGS += -O3 -DNDEBUG
 endif
