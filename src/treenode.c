@@ -9,8 +9,8 @@
 
 
 #define NODE_HEIGHT(node) ((node) == NULL? 0 : (node)->tree.height)
-#define BALANCE_FACTOR(node) ((node) == NULL? 0 : NODE_HEIGHT((node->tree.left)) - NODE_HEIGHT((node->tree.right)))
-#define max(a, b) (a > b? a : b)
+#define BALANCE_FACTOR(node) ((node) == NULL? 0 : NODE_HEIGHT((node)->tree.left) - NODE_HEIGHT((node)->tree.right))
+#define max(a, b) ((a) > (b)? (a) : (b))
 
 
 
@@ -19,7 +19,7 @@
         (root)->tree.height = 1 + max(NODE_HEIGHT((root)->tree.left),   \
                                     NODE_HEIGHT((root)->tree.right)     \
                                     );                                  \
-        const int b_factor = BALANCE_FACTOR(root);                      \
+        const int b_factor = BALANCE_FACTOR((root));                    \
         if (b_factor > 1) {                                             \
             if (BALANCE_FACTOR((root)->tree.left) >= 0) {               \
                 return right_rotate((root));                            \
